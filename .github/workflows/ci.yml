@@ -1,0 +1,35 @@
+name: Monorepo CI
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.d.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: d
+        run: |
+          DIRS=$(git diff --name-only origin/${{ github.base_ref }}...HEAD | grep '^services/' | cut -d/ -f2 | sort -u | jq -R . | jq -sc .)
+          echo "list=$DIRS" >> "$GITHUB_OUTPUT"
+  build:
+    needs: detect
+    if: needs.detect.outputs.list != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        svc: ${{ fromJSON(needs.detect.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: grep -qx OK services/${{ matrix.svc }}/app.txt
+  gate:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.build.result }}" != "failure"
